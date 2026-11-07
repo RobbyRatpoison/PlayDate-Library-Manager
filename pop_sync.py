@@ -5,6 +5,7 @@ import threading
 from datetime import datetime, timezone
 
 import requests
+from bs4 import BeautifulSoup
 from flask import Blueprint, jsonify, request
 
 from config import BASE_DIR, get_active_account, api_error
@@ -15,7 +16,7 @@ log = logging.getLogger(__name__)
 
 pop_bp = Blueprint('pop', __name__)
 
-POP_API_BASE = "https://playorpaysg.com/api"
+POP_BASE = "https://www.playorpay.games"
 POP_FILTER_NAME = "Play or Pay"
 
 _sync_lock = threading.Lock()
@@ -47,16 +48,41 @@ def _save_sync_state(steam_id, data):
         os.replace(tmp, path)
 
 
+def _get_html(path):
+    r = requests.get(f"{POP_BASE}{path}", timeout=30, headers={'User-Agent': 'PlayDate'})
+    r.raise_for_status()
+    return BeautifulSoup(r.text, 'html.parser')
+
+
+def _parse_utc(text):
+    return datetime.fromisoformat((text or '').replace('Z', '+00:00')).date()
+
+
+def _parse_cycles(soup):
+    """The cycle list page -> [{id, name, start, end}] (dates as ISO strings)."""
+    cycles = []
+    for entry in soup.select('.cycle-entry'):
+        link = entry.select_one('a[href^="/cycles/"]')
+        name = entry.select_one('.cycle-name')
+        dates = entry.select('.cycle-dates [data-utc]')
+        if not link or not name or len(dates) < 2:
+            continue
+        cid = link['href'].rstrip('/').rsplit('/', 1)[-1]
+        if not cid.isdigit():
+            continue
+        cycles.append({'id': cid, 'name': name.get_text(strip=True),
+                       'start': dates[0]['data-utc'], 'end': dates[1]['data-utc']})
+    return cycles
+
+
 def _fetch_events():
-    r = requests.get(f"{POP_API_BASE}/events", timeout=15)
-    r.raise_for_status()
-    return r.json()['data']
+    return _parse_cycles(_get_html('/cycles'))
 
 
-def _fetch_event(uuid):
-    r = requests.get(f"{POP_API_BASE}/events/{uuid}", timeout=15)
-    r.raise_for_status()
-    return r.json()['data']
+def _fetch_event(cycle_id):
+    """A cycle's page, parsed. The old playorpaysg.com API stopped being updated when the site moved to
+    playorpay.games (Oct 2026), so the picks are read from the cycle page's HTML."""
+    return {'id': str(cycle_id), 'soup': _get_html(f'/cycles/{cycle_id}')}
 
 
 def _active_events_for_today(events):
@@ -64,9 +90,7 @@ def _active_events_for_today(events):
     active = []
     for event in events:
         try:
-            period = event['activePeriod']
-            start = datetime.fromisoformat(period['startDate'].replace('Z', '+00:00')).date()
-            end = datetime.fromisoformat(period['endDate'].replace('Z', '+00:00')).date()
+            start, end = _parse_utc(event['start']), _parse_utc(event['end'])
         except Exception:
             continue
         if start <= today <= end:
@@ -79,33 +103,27 @@ def _sanitize_tag(name):
 
 
 def _extract_steam_picks(event_detail, steam_id):
-    """Return (appids, name_map) for the given steam_id's picks in this event."""
-    participant = next((p for p in event_detail.get('participants', []) if p.get('user') == steam_id), None)
-    if participant is None:
+    """Return (appids, name_map) for the given steam_id's picks in this cycle, or (None, {}) when they are not in it."""
+    soup = event_detail['soup']
+    steam_id = str(steam_id)
+    if not any(c.get('data-participant') == steam_id for c in soup.select('.cycle-card')):
         return None, {}
 
-    appids = []
-    for picker in participant.get('pickers', []):
-        for pick in picker.get('picks', []):
-            game = pick.get('game') or ''
-            if not game:
-                continue
-            store_id, _, local_id = game.partition(':')
-            if store_id != '10' or not local_id:
-                continue
-            try:
-                appids.append(int(local_id))
-            except ValueError:
-                continue
-
-    name_map = {}
-    for game in event_detail.get('games', []):
-        if game.get('storeId') == 10:
-            try:
-                name_map[int(game['localId'])] = game.get('name', '')
-            except (TypeError, ValueError):
-                continue
-
+    appids, name_map = [], {}
+    for slot in soup.select('.cycle-picker-slot'):
+        if slot.get('data-participant') != steam_id:
+            continue
+        pick = slot.select_one('.pick-display')
+        if pick is None:
+            continue
+        try:
+            appid = int(pick.get('data-appid', ''))
+        except ValueError:
+            continue
+        if appid not in name_map:
+            appids.append(appid)
+            img = pick.select_one('img[alt]')
+            name_map[appid] = (img.get('alt') if img else '') or ''
     return appids, name_map
 
 
@@ -165,7 +183,8 @@ def sync_pop_picks(confirm_cleanup=None):
     sync_state = _load_sync_state(steam_id)
     participating_events = []
     for event in candidates:
-        detail = _fetch_event(event['uuid'])
+        detail = _fetch_event(event['id'])
+        detail['name'] = event['name']
         appids, name_map = _extract_steam_picks(detail, steam_id)
         if appids is None:
             continue
@@ -174,8 +193,18 @@ def sync_pop_picks(confirm_cleanup=None):
     if not participating_events:
         return {'status': 'info', 'message': "You're not signed up for the current PoP cycle."}
 
+    # State saved against the old API is keyed by a uuid; the same cycle is now keyed by its number. Carry it over by tag
+    # so the user is not asked to clean up groups that are about to be tagged again.
+    for detail, _, _ in participating_events:
+        key, tag = detail['id'], _sanitize_tag(detail.get('name', 'PoP'))
+        if key in sync_state['events']:
+            continue
+        old = next((u for u, v in sync_state['events'].items() if '-' in u and v.get('tag') == tag), None)
+        if old:
+            sync_state['events'][key] = sync_state['events'].pop(old)
+
     known_uuids = set(sync_state['events'].keys())
-    current_uuids = {detail['uuid'] for detail, _, _ in participating_events}
+    current_uuids = {detail['id'] for detail, _, _ in participating_events}
     newly_seen = current_uuids - known_uuids
     stale_uuids = known_uuids - current_uuids
 
@@ -192,7 +221,7 @@ def sync_pop_picks(confirm_cleanup=None):
 
     summaries = []
     for detail, appids, name_map in participating_events:
-        uuid = detail['uuid']
+        uuid = detail['id']
         tag = _sanitize_tag(detail.get('name', 'PoP'))
 
         prior = sync_state['events'].get(uuid, {})

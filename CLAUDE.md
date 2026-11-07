@@ -54,7 +54,7 @@ Flask + pywebview hybrid. Waitress WSGI (8 threads). `main.py` starts Flask in a
 | `qt_renderer.py` | `qt_bp` — optional Qt/QtWebEngine renderer: source-install on-demand pip install/uninstall, Flatpak GTK↔Qt variant swap |
 | `imports.py` | `imports_bp` — Playnite backup import, generic SQLite column mapping |
 | `pagywosg.py` | `pagywosg_bp` — PAGYWOSG category classification (`classify_category`, `OP_REGISTRY`), per-user verified-appid tracking, Monthly in a Month sheet check |
-| `pop_sync.py` | `pop_bp` — Play or Pay pick sync, evergreen saved filter, stale-cycle group cleanup |
+| `pop_sync.py` | `pop_bp` — Play or Pay pick sync, evergreen saved filter, stale-cycle group cleanup. Scrapes the HTML of playorpay.games (`/cycles`, `/cycles/<n>`; the old playorpaysg.com JSON API is frozen since Oct 2026), so it depends on the `.cycle-entry`/`.cycle-card`/`.cycle-picker-slot`/`.pick-display` markup; sync state is keyed by cycle number (old uuid keys are migrated by tag) |
 | `plugins/` | Optional non-Steam integrations; `plugins_bp` — install/uninstall/update-check/launcher-status routes; see `PLUGINS.md` |
 | `plugins/gog/` | GOG plugin — OAuth2, library sync, metadata/achievements, install/launch |
 | `plugins/epic_games/` | Epic Games plugin — OAuth2, library sync, metadata, art, Wine/native launch |
