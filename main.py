@@ -47,15 +47,11 @@ else:
 # ── Logging ───────────────────────────────────────────────────────────────────
 # Log file goes next to the .exe (or script), not inside the bundle
 LOG_PATH = os.path.join(_APP_DIR, 'playdate.log')
-logging.basicConfig(
-    level=logging.DEBUG,
-    format='%(asctime)s [%(levelname)s] %(message)s',
-    handlers=[
-        logging.FileHandler(LOG_PATH, encoding='utf-8'),
-        logging.StreamHandler(),
-    ],
-    force=True,
-)
+from redact import RedactingFormatter
+_log_handlers = [logging.FileHandler(LOG_PATH, encoding='utf-8'), logging.StreamHandler()]
+for _h in _log_handlers:
+    _h.setFormatter(RedactingFormatter('%(asctime)s [%(levelname)s] %(message)s'))   # no API keys or tokens in the log
+logging.basicConfig(level=logging.DEBUG, handlers=_log_handlers, force=True)
 log = logging.getLogger(__name__)
 
 def handle_exception(exc_type, exc_value, exc_traceback):

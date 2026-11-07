@@ -127,6 +127,9 @@ def submit_log():
             return api_error('Could not read log file. Check playdate.log for details.', 500, exc=e)
         if len(log_bytes) > MAX_LOG_BYTES:
             log_bytes = log_bytes[-MAX_LOG_BYTES:]
+        # a log written before the logger redacted credentials may still hold an API key: scrub it before it leaves this machine
+        from redact import redact_bytes
+        log_bytes = redact_bytes(log_bytes)
 
         meta = {
             'message': message,

@@ -4,6 +4,7 @@ import logging
 import threading
 import time
 from logging.handlers import RotatingFileHandler
+from redact import redact
 import os
 import sys
 
@@ -27,7 +28,7 @@ _MAX_MSG_LEN = 500
 
 class _TruncatingFormatter(logging.Formatter):
     def format(self, record):
-        msg = super().format(record)
+        msg = redact(super().format(record))   # API keys and tokens never reach the log (the requests library puts the whole URL in its errors)
         if len(msg) > _MAX_MSG_LEN:
             msg = msg[:_MAX_MSG_LEN] + f'… [{len(msg) - _MAX_MSG_LEN} chars truncated]'
         return msg
