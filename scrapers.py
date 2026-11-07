@@ -1245,19 +1245,28 @@ def fetch_store_data(appid, session=None):
         return None
 
 
-# Scrape Reviews API (Percentage, Description)
+# Steam retired store.steampowered.com/appreviews on 2026-10-22 (it now answers 302 to the store front). The
+# replacement is the keyless Web API method below. `languages: ["all"]` + `purchase_type: 1` keep the same totals the old
+# `language=all&purchase_type=all` gave; the singular `language` or leaving them out silently shrinks the counts by 20-60%.
+REVIEWS_URL = "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/"
+
+
 def fetch_review_data(appid, session=None):
     _http = session or requests
-    url = f"https://store.steampowered.com/appreviews/{appid}?json=1&language=all&num_per_page=0&purchase_type=all"
+    params = {'input_json': json.dumps({'appid': int(appid), 'languages': ['all'], 'purchase_type': 1, 'num_per_page': 1})}
 
     try:
-        response = _http.get(url, timeout=20)
+        response = _http.get(REVIEWS_URL, params=params, timeout=20)
         if response.status_code == 429:
             raise RateLimitedError(_parse_retry_after(response))
         response.raise_for_status()
 
-        data = response.json()
-        summary = data.get('query_summary', {})
+        # The answer is wrapped in "response". Anything without a summary (an HTML page, an error body) is a failed
+        # fetch, not "no reviews": returning None leaves whatever is stored for the game untouched.
+        summary = (response.json().get('response') or {}).get('query_summary')
+        if not isinstance(summary, dict):
+            log.error(f"Review data for {appid}: unexpected answer from Steam")
+            return None
         total = summary.get('total_reviews', 0)
         positive = summary.get('total_positive', 0)
         if total == 0:
