@@ -690,6 +690,7 @@ def inject_config_status():
         rename_from=RENAME_FROM_VERSION,
         zest_url=ZEST_URL,
         zest_notice_seen=config.get('zest_notice_seen', False),
+        zest_auto_install=sys.platform == 'darwin',   # updater.zest_auto_install_available
         tutorial_seen=config.get('tutorial_seen', False),
         steam_deck_session=_is_steam_deck_session(),
         evdev_gamepad_available=evdev_gamepad_available(state),

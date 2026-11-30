@@ -791,3 +791,86 @@ def restart():
 
     threading.Thread(target=_do_restart, daemon=True).start()
     return jsonify({'status': 'ok'})
+
+
+# ── Install Zest from PlayDate (macOS) ───────────────────────────────────────
+# PlayDate's last release points to Zest, its successor. On a Mac the only way to install Zest is its install script
+# (a Mac archive downloaded in a browser is quarantined, and an un-notarized app never opens), which a Mac user would
+# have to paste into Terminal. So Download Zest runs that script here instead: it asks nothing and needs no
+# administrator, downloads with curl (no quarantine flag), checks the checksum and puts Zest.app in ~/Applications.
+ZEST_INSTALL_SH = 'https://raw.githubusercontent.com/RobbyRatpoison/zest-library-manager/main/install.sh'
+ZEST_MAC_APP = os.path.expanduser('~/Applications/Zest.app')
+_zest_install = {'status': 'idle', 'lines': [], 'error': None}   # idle|running|done|error
+_zest_install_lock = threading.Lock()
+
+
+def zest_auto_install_available():
+    """Only on a Mac: elsewhere the download page is the easier way (Flatpak or tarball on Linux, a normal installer on Windows)."""
+    return sys.platform == 'darwin'
+
+
+def _run_zest_install():
+    import tempfile
+    import requests as _req
+    tmp = tempfile.mkdtemp(prefix='zest-install-')
+    try:
+        r = _req.get(ZEST_INSTALL_SH, timeout=30, headers={'User-Agent': 'PlayDate-App'})
+        r.raise_for_status()
+        script = os.path.join(tmp, 'install.sh')
+        with open(script, 'w') as f:
+            f.write(r.text)
+        env = dict(os.environ)
+        env['PATH'] = env.get('PATH', '') + ':/usr/bin:/bin:/usr/sbin:/sbin'
+        p = subprocess.Popen(['/bin/sh', script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True, errors='replace')
+        for raw in p.stdout:
+            # curl's progress bar redraws one line with carriage returns: keep only the last state of it
+            line = raw.rstrip('\n').split('\r')[-1].strip()
+            m = re.search(r'(\d+(?:\.\d+)?)%$', line)
+            if m:
+                line = f'Downloading Zest\u2026 {round(float(m.group(1)))}%'
+            elif line and not line.strip('#=- '):   # the progress bar before it shows a number
+                continue
+            if line:
+                _zest_install['lines'] = (_zest_install['lines'] + [line])[-6:]
+        code = p.wait(timeout=900)
+        if code == 0 and os.path.isdir(ZEST_MAC_APP):
+            _zest_install['status'] = 'done'
+            log.info('[zest-install] Zest installed in %s', ZEST_MAC_APP)
+        else:
+            _zest_install['error'] = (_zest_install['lines'][-1] if _zest_install['lines'] else f'the install script stopped (exit code {code})')
+            _zest_install['status'] = 'error'
+            log.warning('[zest-install] failed (exit %s): %s', code, _zest_install['lines'])
+    except Exception as e:
+        log.warning('[zest-install] failed: %s', e)
+        _zest_install['error'] = 'Could not download Zest. Check your internet connection.'
+        _zest_install['status'] = 'error'
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@updater_bp.route('/api/zest/install', methods=['POST'])
+def zest_install_start():
+    if not zest_auto_install_available():
+        return jsonify({'error': 'Not available on this system.'}), 400
+    with _zest_install_lock:
+        if _zest_install['status'] != 'running':
+            _zest_install.update(status='running', lines=[], error=None)
+            threading.Thread(target=_run_zest_install, daemon=True).start()
+    return jsonify(_zest_install)
+
+
+@updater_bp.route('/api/zest/install-status')
+def zest_install_status():
+    return jsonify({**_zest_install, 'installed': zest_auto_install_available() and os.path.isdir(ZEST_MAC_APP)})
+
+
+@updater_bp.route('/api/zest/open', methods=['POST'])
+def zest_open():
+    if not (zest_auto_install_available() and os.path.isdir(ZEST_MAC_APP)):
+        return jsonify({'error': 'Zest is not installed.'}), 400
+    try:
+        subprocess.Popen(['open', ZEST_MAC_APP])
+    except Exception as e:
+        log.warning('[zest-install] could not open Zest: %s', e)
+        return jsonify({'error': 'Could not open Zest.'}), 500
+    return jsonify({'status': 'ok'})

@@ -64,6 +64,7 @@
     window._RENAME_FROM                = {{ rename_from | tojson }};
     window._ZEST_URL                   = {{ zest_url | tojson }};
     window._ZEST_NOTICE_SEEN           = {{ zest_notice_seen | tojson }};
+    window._ZEST_AUTO_INSTALL          = {{ zest_auto_install | tojson }};
     </script>
     <script src="{{ url_for('static', filename='js/input.js') }}?v={{ app_version }}"></script>
     <style>
@@ -1355,8 +1356,9 @@
             <h3 style="margin:0 0 1rem; color:var(--accent,#66c0f4); font-size:1.1rem;">PlayDate is now Zest</h3>
             <p style="margin:0 0 0.75rem; line-height:1.6; font-size:0.9rem;">PlayDate won't get any more updates. Its successor, Zest, is a new app that's faster and lighter, and it's where all new features and fixes go from now on.</p>
             <p style="margin:0 0 1.25rem; line-height:1.6; font-size:0.9rem;">Zest installs next to PlayDate and copies your library on its first start: games, statuses, settings, sign-ins and covers. PlayDate keeps working, so you can go back anytime.</p>
+            <div id="zest-install-status" style="display:none; margin:-0.5rem 0 1rem; font-size:0.85rem; line-height:1.5; color:var(--text-secondary,#8899aa);"></div>
             <div style="display:flex; gap:0.6rem;">
-                <button data-modal-row="0" onclick="_zestDownload()"
+                <button id="zest-dl-btn" data-modal-row="0" onclick="_zestDownload()"
                         style="background:var(--accent,#66c0f4); color:#000; border:none; border-radius:0.3125rem;
                                padding:0.5rem 1.375rem; cursor:pointer; font-weight:bold;">Download Zest</button>
                 <button data-modal-row="0" onclick="closeZestDialog()"
@@ -1368,10 +1370,47 @@
     <script>
     (function () {
         let _onClose = null;
+        // On a Mac the button installs Zest right here (updater.py runs Zest's install script, the only way a Mac can
+        // install it), then opens it; elsewhere it opens the download page. 'page' = the install failed, offer the page.
+        let _mode = window._ZEST_AUTO_INSTALL ? 'install' : 'page';   // install | installing | open | page
+        const _btn = () => document.getElementById('zest-dl-btn');
+        const _status = (html, isError) => {
+            const el = document.getElementById('zest-install-status');
+            el.style.display = html ? '' : 'none';
+            el.style.color = isError ? 'var(--text-danger,#e05252)' : 'var(--text-secondary,#8899aa)';
+            el.innerHTML = html || '';
+        };
+        function _setMode(m) {
+            _mode = m;
+            _btn().textContent = { install: 'Install Zest', installing: 'Installing\u2026', open: 'Open Zest', page: 'Download Zest' }[m];
+            _btn().style.opacity = m === 'installing' ? '0.6' : '';
+        }
+        function _poll() {
+            fetch('/api/zest/install-status').then(r => r.json()).then(d => {
+                if (d.status === 'running') {
+                    _status(escHtml(d.lines.length ? d.lines[d.lines.length - 1] : 'Starting\u2026'));
+                    setTimeout(_poll, 700);
+                } else if (d.status === 'done') {
+                    _setMode('open');
+                    _status('Zest is installed in your Applications folder. Open it to copy your PlayDate library over.');
+                } else if (d.status === 'error') {
+                    _setMode('page');
+                    _status('Zest could not be installed: ' + escHtml(d.error || 'unknown error') + '. You can download it from its page instead.', true);
+                }
+            }).catch(() => setTimeout(_poll, 1500));
+        }
         window.openZestDialog = function (onClose) {
             _onClose = onClose || null;
             document.getElementById('zest-modal').style.display = 'flex';
+            if (window._ZEST_AUTO_INSTALL && _mode !== 'installing') {
+                fetch('/api/zest/install-status').then(r => r.json()).then(d => {
+                    if (d.status === 'running') { _setMode('installing'); _poll(); }
+                    else if (d.installed) { _setMode('open'); _status(''); }
+                    else if (_mode !== 'page') { _setMode('install'); }
+                }).catch(() => {});
+            }
         };
+        if (window._ZEST_AUTO_INSTALL) document.addEventListener('DOMContentLoaded', () => _setMode('install'));
         window.closeZestDialog = function () {
             document.getElementById('zest-modal').style.display = 'none';
             const f = _onClose; _onClose = null;
@@ -1379,6 +1418,17 @@
         };
         // window.open does not reach the system browser in pywebview: click a link instead
         window._zestDownload = function () {
+            if (_mode === 'installing') return;   // not the disabled attribute: it would drop the button from gamepad navigation
+            if (_mode === 'install') {
+                _setMode('installing'); _status('Starting\u2026');
+                fetch('/api/zest/install', { method: 'POST' }).then(() => _poll()).catch(() => { _setMode('page'); _status('Zest could not be installed. You can download it from its page instead.', true); });
+                return;
+            }
+            if (_mode === 'open') {
+                fetch('/api/zest/open', { method: 'POST' }).catch(() => {});
+                closeZestDialog();
+                return;
+            }
             const a = document.createElement('a');
             a.href = window._ZEST_URL; a.target = '_blank'; a.rel = 'noopener noreferrer';
             document.body.appendChild(a); a.click(); document.body.removeChild(a);
