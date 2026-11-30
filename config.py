@@ -61,7 +61,7 @@ __build__ = __version__
 RENAME_FROM_VERSION = "2026.11.0"
 # PlayDate's last release points people to Zest, its successor (a separate app in its own repo). The repo page's README
 # has the install steps for every OS (on a Mac the Terminal line: a Mac archive downloaded in a browser is blocked).
-ZEST_URL = "https://github.com/RobbyRatpoison/zest-library-manager"
+ZEST_URL = "https://github.com/RobbyRatpoison/Zest"
 # First version whose per-user folders are named after the app (Zest) instead of PlayDate, and so the first
 # that moves them (datadirs.py, installmove.py). Nothing moves on an older version; a newer release can raise
 # this to hold the move back without touching the rename. PLAYDATE_FOLDER_MIGRATION=1 forces it, for testing.

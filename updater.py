@@ -803,7 +803,7 @@ def restart():
 #   setup     Windows, installed copy: Zest-Setup.exe, run silently (per user, %USERPROFILE%\Zest).
 #   portable  Windows, portable copy: the portable zip, unpacked into a Zest folder next to this one.
 # Every download is checked against the release's SHA256SUMS. Anything that fails offers the download page instead.
-ZEST_REPO = 'RobbyRatpoison/zest-library-manager'
+ZEST_REPO = 'RobbyRatpoison/Zest'
 ZEST_INSTALL_SH = f'https://raw.githubusercontent.com/{ZEST_REPO}/main/install.sh'
 ZEST_FLATPAK_ID = 'io.github.robbyratpoison.Zest'
 _zest_install = {'status': 'idle', 'lines': [], 'error': None}   # idle|running|done|error

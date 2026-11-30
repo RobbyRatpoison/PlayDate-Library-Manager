@@ -4,7 +4,7 @@
       "id": "zest-successor",
       "severity": "warning",
       "message": "PlayDate is now Zest, a new app that replaces it, and PlayDate won't get any more updates. Install Zest to keep getting them: it copies your PlayDate library on first start, and PlayDate keeps working.",
-      "url": "https://github.com/RobbyRatpoison/zest-library-manager",
+      "url": "https://github.com/RobbyRatpoison/Zest",
       "url_label": "Get Zest"
     }
   ]
