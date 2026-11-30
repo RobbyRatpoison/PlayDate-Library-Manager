@@ -1,10 +1,11 @@
 {
   "notifications": [
     {
-      "id": "zest-rename-heads-up",
-      "severity": "info",
-      "max_version": "2026.10.99",
-      "message": "PlayDate is getting a new name: Zest. It arrives as a normal update in early November, and your library, settings and plugins stay as they are."
+      "id": "zest-successor",
+      "severity": "warning",
+      "message": "PlayDate is now Zest, a new app that replaces it, and PlayDate won't get any more updates. Install Zest to keep getting them: it copies your PlayDate library on first start, and PlayDate keeps working.",
+      "url": "https://github.com/RobbyRatpoison/zest-library-manager",
+      "url_label": "Get Zest"
     }
   ]
 }
