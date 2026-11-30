@@ -1370,8 +1370,8 @@
     <script>
     (function () {
         let _onClose = null;
-        // On a Mac the button installs Zest right here (updater.py runs Zest's install script, the only way a Mac can
-        // install it), then opens it; elsewhere it opens the download page. 'page' = the install failed, offer the page.
+        // Install Zest installs the Zest that matches this install right here (updater.py: install script, Flatpak bundle,
+        // installer or portable zip), then opens it; where that is not possible it opens the download page. 'page' = the install failed, offer the page.
         let _mode = window._ZEST_AUTO_INSTALL ? 'install' : 'page';   // install | installing | open | page
         const _btn = () => document.getElementById('zest-dl-btn');
         const _status = (html, isError) => {
@@ -1392,7 +1392,7 @@
                     setTimeout(_poll, 700);
                 } else if (d.status === 'done') {
                     _setMode('open');
-                    _status('Zest is installed in your Applications folder. Open it to copy your PlayDate library over.');
+                    _status('Zest is installed. Open it to copy your PlayDate library over.');
                 } else if (d.status === 'error') {
                     _setMode('page');
                     _status('Zest could not be installed: ' + escHtml(d.error || 'unknown error') + '. You can download it from its page instead.', true);

@@ -793,23 +793,106 @@ def restart():
     return jsonify({'status': 'ok'})
 
 
-# ── Install Zest from PlayDate (macOS) ───────────────────────────────────────
-# PlayDate's last release points to Zest, its successor. On a Mac the only way to install Zest is its install script
-# (a Mac archive downloaded in a browser is quarantined, and an un-notarized app never opens), which a Mac user would
-# have to paste into Terminal. So Download Zest runs that script here instead: it asks nothing and needs no
-# administrator, downloads with curl (no quarantine flag), checks the checksum and puts Zest.app in ~/Applications.
-ZEST_INSTALL_SH = 'https://raw.githubusercontent.com/RobbyRatpoison/zest-library-manager/main/install.sh'
-ZEST_MAC_APP = os.path.expanduser('~/Applications/Zest.app')
+# ── Install Zest from PlayDate ───────────────────────────────────────────────
+# PlayDate's last release points to Zest, its successor (a separate app). Its Install Zest button installs the Zest that
+# matches this install, so nobody has to pick a download or paste a command:
+#   mac       Zest's install script (the only way on a Mac: a browser download of an un-notarized app never opens).
+#             It asks nothing, needs no administrator, and checks the download itself. Zest.app goes in ~/Applications.
+#   flatpak   Zest's Flatpak bundle, installed --user on the host (the bundle brings the GNOME runtime from Flathub).
+#   linux     a source install: the same install script (~/.local/share/zest, a menu entry).
+#   setup     Windows, installed copy: Zest-Setup.exe, run silently (per user, %USERPROFILE%\Zest).
+#   portable  Windows, portable copy: the portable zip, unpacked into a Zest folder next to this one.
+# Every download is checked against the release's SHA256SUMS. Anything that fails offers the download page instead.
+ZEST_REPO = 'RobbyRatpoison/zest-library-manager'
+ZEST_INSTALL_SH = f'https://raw.githubusercontent.com/{ZEST_REPO}/main/install.sh'
+ZEST_FLATPAK_ID = 'io.github.robbyratpoison.Zest'
 _zest_install = {'status': 'idle', 'lines': [], 'error': None}   # idle|running|done|error
 _zest_install_lock = threading.Lock()
 
 
-def zest_auto_install_available():
-    """Only on a Mac: elsewhere the download page is the easier way (Flatpak or tarball on Linux, a normal installer on Windows)."""
-    return sys.platform == 'darwin'
+def zest_install_kind():
+    from config import IS_PORTABLE
+    if IN_FLATPAK:
+        return 'flatpak'
+    if sys.platform == 'darwin':
+        return 'mac'
+    if sys.platform.startswith('linux'):
+        return 'linux'
+    if sys.platform == 'win32' and getattr(sys, 'frozen', False):
+        return 'portable' if IS_PORTABLE else 'setup'
+    return None   # Windows from source: the download page
 
 
-def _run_zest_install():
+def _zest_program():
+    """Where Zest's program is once installed this way (for Open Zest), or None."""
+    kind = zest_install_kind()
+    if kind == 'mac':
+        return os.path.expanduser('~/Applications/Zest.app')
+    if kind == 'linux':
+        return os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'zest', 'app', 'zest')
+    if kind == 'setup':
+        return os.path.join(os.environ.get('USERPROFILE') or os.path.expanduser('~'), 'Zest', 'Zest.exe')
+    if kind == 'portable':
+        return os.path.join(os.path.dirname(os.path.abspath(BASE_DIR)), 'Zest', 'Zest.exe')
+    return None
+
+
+def _zest_installed():
+    kind = zest_install_kind()
+    if kind == 'flatpak':
+        try:
+            return host_run(['flatpak', 'info', ZEST_FLATPAK_ID], capture_output=True, text=True, timeout=20).returncode == 0
+        except Exception:
+            return False
+    prog = _zest_program()
+    return bool(prog) and os.path.exists(prog)
+
+
+def _zest_say(line):
+    _zest_install['lines'] = (_zest_install['lines'] + [line])[-6:]
+
+
+def _zest_download(name, dest, sums):
+    """Download one file of Zest's latest release to dest and check it against SHA256SUMS."""
+    import hashlib
+    import requests as _req
+    _zest_say('Downloading Zest… 0%')
+    with _req.get(f'https://github.com/{ZEST_REPO}/releases/latest/download/{name}', stream=True, timeout=60, headers={'User-Agent': 'PlayDate-App'}) as r:
+        r.raise_for_status()
+        total = int(r.headers.get('content-length') or 0)
+        got, h, last = 0, hashlib.sha256(), -1
+        with open(dest, 'wb') as f:
+            for chunk in r.iter_content(256 * 1024):
+                f.write(chunk); h.update(chunk); got += len(chunk)
+                pct = int(got * 100 / total) if total else 0
+                if pct != last:
+                    last = pct
+                    _zest_install['lines'] = _zest_install['lines'][:-1] + [f'Downloading Zest… {pct}%']
+    want = sums.get(name)
+    if not want or want != h.hexdigest():
+        raise RuntimeError('the download is damaged (checksum mismatch). Nothing was installed')
+
+
+def _zest_sums():
+    import requests as _req
+    r = _req.get(f'https://github.com/{ZEST_REPO}/releases/latest/download/SHA256SUMS', timeout=30, headers={'User-Agent': 'PlayDate-App'})
+    r.raise_for_status()
+    sums = {}
+    for line in r.text.splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            sums[parts[1].lstrip('*')] = parts[0].lower()
+    return sums
+
+
+def _zest_asset(sums, suffix):
+    for name in sums:
+        if name.endswith(suffix):
+            return name
+    raise RuntimeError(f'the latest Zest release has no {suffix} file')
+
+
+def _zest_run_script():
     import tempfile
     import requests as _req
     tmp = tempfile.mkdtemp(prefix='zest-install-')
@@ -821,36 +904,89 @@ def _run_zest_install():
             f.write(r.text)
         env = dict(os.environ)
         env['PATH'] = env.get('PATH', '') + ':/usr/bin:/bin:/usr/sbin:/sbin'
-        p = subprocess.Popen(['/bin/sh', script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True, errors='replace')
+        p = subprocess.Popen(['/bin/sh', script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, text=True, errors='replace')
         for raw in p.stdout:
-            # curl's progress bar redraws one line with carriage returns: keep only the last state of it
+            # curl's progress bar redraws one line with carriage returns: keep only its last state, as a percentage
             line = raw.rstrip('\n').split('\r')[-1].strip()
             m = re.search(r'(\d+(?:\.\d+)?)%$', line)
             if m:
-                line = f'Downloading Zest\u2026 {round(float(m.group(1)))}%'
-            elif line and not line.strip('#=- '):   # the progress bar before it shows a number
+                line = f'Downloading Zest… {round(float(m.group(1)))}%'
+            elif line and not line.strip('#=- '):
                 continue
             if line:
-                _zest_install['lines'] = (_zest_install['lines'] + [line])[-6:]
+                _zest_say(line)
         code = p.wait(timeout=900)
-        if code == 0 and os.path.isdir(ZEST_MAC_APP):
-            _zest_install['status'] = 'done'
-            log.info('[zest-install] Zest installed in %s', ZEST_MAC_APP)
-        else:
-            _zest_install['error'] = (_zest_install['lines'][-1] if _zest_install['lines'] else f'the install script stopped (exit code {code})')
-            _zest_install['status'] = 'error'
-            log.warning('[zest-install] failed (exit %s): %s', code, _zest_install['lines'])
-    except Exception as e:
-        log.warning('[zest-install] failed: %s', e)
-        _zest_install['error'] = 'Could not download Zest. Check your internet connection.'
-        _zest_install['status'] = 'error'
+        if code != 0:
+            raise RuntimeError(_zest_install['lines'][-1] if _zest_install['lines'] else f'the install script stopped (exit code {code})')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _run_zest_install():
+    import tempfile
+    kind = zest_install_kind()
+    tmp = None
+    try:
+        if kind in ('mac', 'linux'):
+            _zest_run_script()
+        elif kind == 'flatpak':
+            sums = _zest_sums()
+            name = _zest_asset(sums, '.flatpak')
+            bundle = os.path.join(BASE_DIR, 'zest-install.flatpak')   # under $HOME: the host's flatpak cannot see the sandbox's /tmp
+            tmp = bundle
+            _zest_download(name, bundle, sums)
+            _zest_say('Installing Zest (the first time this can take a few minutes)…')
+            res = host_run(['flatpak', 'install', '--user', '-y', '--noninteractive', bundle], capture_output=True, text=True, timeout=1800)
+            if res.returncode != 0:
+                log.warning('[zest-install] flatpak install failed: %s', res.stderr.strip())
+                raise RuntimeError('Flatpak could not install it' + (f' ({res.stderr.strip().splitlines()[-1]})' if res.stderr.strip() else ''))
+        elif kind == 'setup':
+            sums = _zest_sums()
+            tmp = os.path.join(tempfile.gettempdir(), 'Zest-Setup.exe')
+            _zest_download('Zest-Setup.exe', tmp, sums)
+            _zest_say('Installing Zest…')
+            # silent, per user (no administrator); /NOSTART=1: Open Zest starts it, as on every other system
+            code = subprocess.call([tmp, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOSTART=1'], timeout=900)
+            if code != 0:
+                raise RuntimeError(f'the installer stopped (exit code {code})')
+        elif kind == 'portable':
+            import zipfile
+            sums = _zest_sums()
+            tmp = os.path.join(tempfile.gettempdir(), 'Zest-Windows-Portable.zip')
+            _zest_download('Zest-Windows-Portable.zip', tmp, sums)
+            target = os.path.dirname(_zest_program())
+            _zest_say('Unpacking Zest…')
+            os.makedirs(target, exist_ok=True)
+            with zipfile.ZipFile(tmp) as z:
+                for member in z.namelist():
+                    # the zip holds only the program files at its top level; refuse anything that would land elsewhere
+                    if os.path.basename(member) != member or not member:
+                        raise RuntimeError('the download has an unexpected layout. Nothing was installed')
+                z.extractall(target)
+        else:
+            raise RuntimeError('this system has no automatic install')
+        if not _zest_installed():
+            raise RuntimeError('Zest is not where it should be after installing')
+        _zest_install['status'] = 'done'
+        log.info('[zest-install] Zest installed (%s)', kind)
+    except Exception as e:
+        log.warning('[zest-install] failed (%s): %s', kind, e)
+        msg = str(e)
+        if 'ConnectionError' in type(e).__name__ or 'Timeout' in type(e).__name__ or 'HTTPError' in type(e).__name__:
+            msg = 'could not download Zest (check your internet connection)'
+        _zest_install['error'] = msg
+        _zest_install['status'] = 'error'
+    finally:
+        if tmp and kind != 'setup':
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
 @updater_bp.route('/api/zest/install', methods=['POST'])
 def zest_install_start():
-    if not zest_auto_install_available():
+    if not zest_install_kind():
         return jsonify({'error': 'Not available on this system.'}), 400
     with _zest_install_lock:
         if _zest_install['status'] != 'running':
@@ -861,15 +997,28 @@ def zest_install_start():
 
 @updater_bp.route('/api/zest/install-status')
 def zest_install_status():
-    return jsonify({**_zest_install, 'installed': zest_auto_install_available() and os.path.isdir(ZEST_MAC_APP)})
+    installed = _zest_install['status'] == 'done' or (_zest_install['status'] == 'idle' and bool(zest_install_kind()) and _zest_installed())
+    return jsonify({**_zest_install, 'installed': installed, 'kind': zest_install_kind()})
 
 
 @updater_bp.route('/api/zest/open', methods=['POST'])
 def zest_open():
-    if not (zest_auto_install_available() and os.path.isdir(ZEST_MAC_APP)):
-        return jsonify({'error': 'Zest is not installed.'}), 400
+    kind = zest_install_kind()
     try:
-        subprocess.Popen(['open', ZEST_MAC_APP])
+        if kind == 'flatpak':
+            # detached on the host, so Zest outlives this sandbox
+            host_popen(['sh', '-c', f'setsid flatpak run {ZEST_FLATPAK_ID} >/dev/null 2>&1 &'])
+        elif kind == 'mac':
+            subprocess.Popen(['open', _zest_program()])
+        elif kind in ('linux', 'setup', 'portable'):
+            prog = _zest_program()
+            if not os.path.exists(prog):
+                return jsonify({'error': 'Zest is not installed.'}), 400
+            flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if sys.platform == 'win32' else 0
+            subprocess.Popen([prog], cwd=os.path.dirname(prog), creationflags=flags, start_new_session=sys.platform != 'win32',
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            return jsonify({'error': 'Not available on this system.'}), 400
     except Exception as e:
         log.warning('[zest-install] could not open Zest: %s', e)
         return jsonify({'error': 'Could not open Zest.'}), 500

@@ -690,7 +690,7 @@ def inject_config_status():
         rename_from=RENAME_FROM_VERSION,
         zest_url=ZEST_URL,
         zest_notice_seen=config.get('zest_notice_seen', False),
-        zest_auto_install=sys.platform == 'darwin',   # updater.zest_auto_install_available
+        zest_auto_install=_zest_auto_install(),
         tutorial_seen=config.get('tutorial_seen', False),
         steam_deck_session=_is_steam_deck_session(),
         evdev_gamepad_available=evdev_gamepad_available(state),
@@ -1919,6 +1919,12 @@ def dismiss_whats_new():
     config_data['last_seen_version'] = __build__
     _save_config_data(config_data)
     return jsonify({'status': 'ok'})
+
+
+def _zest_auto_install():
+    """Install Zest can install it here (updater.zest_install_kind); otherwise the dialog opens the download page."""
+    from updater import zest_install_kind
+    return bool(zest_install_kind())
 
 
 @config_bp.route('/api/zest-notice/seen', methods=['POST'])
