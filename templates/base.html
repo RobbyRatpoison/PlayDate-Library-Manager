@@ -1380,9 +1380,15 @@
             el.style.color = isError ? 'var(--text-danger,#e05252)' : 'var(--text-secondary,#8899aa)';
             el.innerHTML = html || '';
         };
+        // A Steam Deck session cannot open Zest from here (updater.zest_install_status): say how to start it from Steam instead
+        const _STEAM_ONLY_MSG = 'Zest is installed. To start it, switch to Desktop Mode, add Zest to Steam (Steam > Games > Add a Non-Steam Game), then start it from your library in Game Mode. It copies your PlayDate library on its first start.';
+        function _openOrSteam(d) {
+            if (d.steam_only) { _setMode('done'); _status(_STEAM_ONLY_MSG); }
+            else { _setMode('open'); _status(d.status === 'done' ? 'Zest is installed. Open it to copy your PlayDate library over.' : ''); }
+        }
         function _setMode(m) {
             _mode = m;
-            _btn().textContent = { install: 'Install Zest', installing: 'Installing\u2026', open: 'Open Zest', page: 'Download Zest' }[m];
+            _btn().textContent = { install: 'Install Zest', installing: 'Installing\u2026', open: 'Open Zest', page: 'Download Zest', done: 'Got it' }[m];
             _btn().style.opacity = m === 'installing' ? '0.6' : '';
         }
         function _poll() {
@@ -1391,8 +1397,7 @@
                     _status(escHtml(d.lines.length ? d.lines[d.lines.length - 1] : 'Starting\u2026'));
                     setTimeout(_poll, 700);
                 } else if (d.status === 'done') {
-                    _setMode('open');
-                    _status('Zest is installed. Open it to copy your PlayDate library over.');
+                    _openOrSteam(d);
                 } else if (d.status === 'error') {
                     _setMode('page');
                     _status('Zest could not be installed: ' + escHtml(d.error || 'unknown error') + '. You can download it from its page instead.', true);
@@ -1405,7 +1410,7 @@
             if (window._ZEST_AUTO_INSTALL && _mode !== 'installing') {
                 fetch('/api/zest/install-status').then(r => r.json()).then(d => {
                     if (d.status === 'running') { _setMode('installing'); _poll(); }
-                    else if (d.installed) { _setMode('open'); _status(''); }
+                    else if (d.installed) { _openOrSteam(d); }
                     else if (_mode !== 'page') { _setMode('install'); }
                 }).catch(() => {});
             }
@@ -1424,6 +1429,7 @@
                 fetch('/api/zest/install', { method: 'POST' }).then(() => _poll()).catch(() => { _setMode('page'); _status('Zest could not be installed. You can download it from its page instead.', true); });
                 return;
             }
+            if (_mode === 'done') { closeZestDialog(); return; }
             if (_mode === 'open') {
                 fetch('/api/zest/open', { method: 'POST' }).catch(() => {});
                 closeZestDialog();

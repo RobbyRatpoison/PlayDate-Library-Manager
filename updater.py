@@ -998,7 +998,10 @@ def zest_install_start():
 @updater_bp.route('/api/zest/install-status')
 def zest_install_status():
     installed = _zest_install['status'] == 'done' or (_zest_install['status'] == 'idle' and bool(zest_install_kind()) and _zest_installed())
-    return jsonify({**_zest_install, 'installed': installed, 'kind': zest_install_kind()})
+    from config import _is_steam_deck_session
+    # Started by Steam on a Deck (Game Mode): Zest can be installed from here but not opened, since a program PlayDate starts gets
+    # no display there (found live: it crashed at once) and Game Mode only shows what Steam launched. Zest has to be added to Steam.
+    return jsonify({**_zest_install, 'installed': installed, 'kind': zest_install_kind(), 'steam_only': _is_steam_deck_session()})
 
 
 @updater_bp.route('/api/zest/open', methods=['POST'])
