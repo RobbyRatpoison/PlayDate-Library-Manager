@@ -62,6 +62,8 @@
     window._IN_FLATPAK                 = {{ in_flatpak | tojson }};
     window._APP_VERSION                = {{ app_version | tojson }};
     window._RENAME_FROM                = {{ rename_from | tojson }};
+    window._ZEST_URL                   = {{ zest_url | tojson }};
+    window._ZEST_NOTICE_SEEN           = {{ zest_notice_seen | tojson }};
     </script>
     <script src="{{ url_for('static', filename='js/input.js') }}?v={{ app_version }}"></script>
     <style>
@@ -145,7 +147,7 @@
     }
     #hamburger-dot.visible { visibility: visible; }
     /* State-only markers; never rendered themselves, merged visually into #hamburger-dot */
-    #update-dot, #store-names-dot, #blaeo-dot { display: none; }
+    #update-dot, #store-names-dot, #blaeo-dot, #zest-dot { display: none; }
     #update-menu-dot {
         display: inline-block;
         width: 7px;
@@ -251,7 +253,7 @@
     <div class="nav-header">
         <div class="nav-links">
             <div class="hamburger-wrap" id="hamburger-wrap">
-                <button id="hamburger-btn" onclick="toggleHamburger()"><span id="hamburger-balance"></span>☰<span id="hamburger-dot"></span><span id="update-dot"></span><span id="store-names-dot"></span><span id="blaeo-dot"></span></button>
+                <button id="hamburger-btn" onclick="toggleHamburger()"><span id="hamburger-balance"></span>☰<span id="hamburger-dot"></span><span id="update-dot"></span><span id="store-names-dot"></span><span id="blaeo-dot"></span><span id="zest-dot" class="visible"></span></button>
                 <div id="hamburger-menu">
                     <button id="add-button" class="hamburger-item hamburger-populate">POPULATE PLAYDATE</button>
                     <button id="bulk-progress-btn" class="hamburger-item hamburger-populate" style="display:none"></button>
@@ -272,7 +274,7 @@
                     <div class="hamburger-sep"></div>
                     <button class="hamburger-item" onclick="closeHamburger();openTutorialModal()">Tutorial</button>
                     <div class="hamburger-sep"></div>
-                    <button id="update-check-btn" class="hamburger-item" onclick="handleUpdateBtn()"><span id="update-check-label">Check for Updates</span><span id="update-menu-dot"></span></button>
+                    <button id="update-check-btn" class="hamburger-item" onclick="handleUpdateBtn()"><span id="update-check-label">Check for Updates</span><span id="update-menu-dot" class="visible"></span></button>
                     <div id="update-menu-status" class="hamburger-status"></div>
                     <div class="hamburger-sep"></div>
                     <button class="hamburger-item" onclick="hamburgerOpenUrl('https://discord.gg/ESqXvFWkFe')">Discord ↗</button>
@@ -747,7 +749,8 @@
         // #update-dot / #store-names-dot / #blaeo-dot are display:none state markers;
         // this mirrors any of them going visible onto the single #hamburger-dot.
         (function() {
-            const srcIds = ['update-dot', 'store-names-dot', 'blaeo-dot'];
+            // zest-dot never goes out: PlayDate's last release keeps pointing to Zest
+            const srcIds = ['update-dot', 'store-names-dot', 'blaeo-dot', 'zest-dot'];
             const dot = document.getElementById('hamburger-dot');
             function sync() {
                 const any = srcIds.some(id => document.getElementById(id).classList.contains('visible'));
@@ -936,7 +939,6 @@
                 _updateAvailable = false;
                 _latestVersion = null;
                 document.getElementById('update-dot').classList.remove('visible');
-                document.getElementById('update-menu-dot').classList.remove('visible');
                 document.getElementById('update-check-label').textContent = 'Check for Updates';
                 const status = document.getElementById('update-menu-status');
                 status.textContent = '';
@@ -1057,7 +1059,7 @@
                     setTimeout(() => { status.textContent = ''; status.className = 'hamburger-status'; }, 8000);
                 } else {
                     label.textContent = 'Check for Updates';
-                    status.textContent = "You're up to date!";
+                    status.textContent = 'No more PlayDate updates: PlayDate is now Zest.';
                     status.className = 'hamburger-status success';
                     setTimeout(() => { status.textContent = ''; status.className = 'hamburger-status'; }, 4000);
                 }
@@ -1133,6 +1135,8 @@
                 document.getElementById('update-confirm-overlay').style.display = 'flex';
             } else {
                 await _runUpdateCheck();
+                // PlayDate's last release: when there is no newer PlayDate, say where updates come from now
+                if (!_updateAvailable) { closeHamburger(); openZestDialog(); }
             }
         }
 
@@ -1342,6 +1346,51 @@
     </script>
     {% block scripts %}{% endblock %}
 
+    <!-- PlayDate is now Zest (PlayDate's last release): shown once on its own, and by Check for Updates whenever there is no newer PlayDate -->
+    <div id="zest-modal" class="modal-overlay" style="display:none; position:fixed; inset:0; z-index:99998;
+         background:rgba(0,0,0,0.75); align-items:center; justify-content:center;">
+        <div style="background:var(--bg-raised,#1e2a35); border:1px solid var(--border,#2a3a47);
+                    border-radius:0.625rem; padding:1.75rem 2rem 1.5rem; max-width:32rem; width:92%;
+                    box-shadow:0 8px 32px rgba(0,0,0,0.5); color:var(--text,#c7d5e0);">
+            <h3 style="margin:0 0 1rem; color:var(--accent,#66c0f4); font-size:1.1rem;">PlayDate is now Zest</h3>
+            <p style="margin:0 0 0.75rem; line-height:1.6; font-size:0.9rem;">PlayDate won't get any more updates. Its successor, Zest, is a new app that's faster and lighter, and it's where all new features and fixes go from now on.</p>
+            <p style="margin:0 0 1.25rem; line-height:1.6; font-size:0.9rem;">Zest installs next to PlayDate and copies your library on its first start: games, statuses, settings, sign-ins and covers. PlayDate keeps working, so you can go back anytime.</p>
+            <div style="display:flex; gap:0.6rem;">
+                <button data-modal-row="0" onclick="_zestDownload()"
+                        style="background:var(--accent,#66c0f4); color:#000; border:none; border-radius:0.3125rem;
+                               padding:0.5rem 1.375rem; cursor:pointer; font-weight:bold;">Download Zest</button>
+                <button data-modal-row="0" onclick="closeZestDialog()"
+                        style="background:none; color:inherit; border:1px solid var(--border,#2a3a47); border-radius:0.3125rem;
+                               padding:0.5rem 1.375rem; cursor:pointer;">Close</button>
+            </div>
+        </div>
+    </div>
+    <script>
+    (function () {
+        let _onClose = null;
+        window.openZestDialog = function (onClose) {
+            _onClose = onClose || null;
+            document.getElementById('zest-modal').style.display = 'flex';
+        };
+        window.closeZestDialog = function () {
+            document.getElementById('zest-modal').style.display = 'none';
+            const f = _onClose; _onClose = null;
+            if (f) f();
+        };
+        // window.open does not reach the system browser in pywebview: click a link instead
+        window._zestDownload = function () {
+            const a = document.createElement('a');
+            a.href = window._ZEST_URL; a.target = '_blank'; a.rel = 'noopener noreferrer';
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            closeZestDialog();
+        };
+        document.addEventListener('keydown', function (e) {
+            const m = document.getElementById('zest-modal');
+            if (m && m.style.display !== 'none' && e.key === 'Escape') { e.preventDefault(); closeZestDialog(); }
+        });
+    })();
+    </script>
+
     <!-- What's New modal -->
     <div id="whats-new-modal" class="modal-overlay" style="display:none; position:fixed; inset:0; z-index:99998;
          background:rgba(0,0,0,0.75); align-items:center; justify-content:center;">
@@ -1382,6 +1431,13 @@
         // screen on an upgrade that ships both new release notes and this
         // feature for the first time.
         function _maybeShowTutorial() {
+            // PlayDate's last release: the Zest dialog comes first, once, then the tutorial as before
+            if (!window._ZEST_NOTICE_SEEN) {
+                window._ZEST_NOTICE_SEEN = true;
+                fetch('/api/zest-notice/seen', { method: 'POST' }).catch(() => {});
+                openZestDialog(_maybeShowTutorial);
+                return;
+            }
             if (window._TUTORIAL_SEEN) return;
             if (typeof openTutorialModal === 'function') openTutorialModal();
         }

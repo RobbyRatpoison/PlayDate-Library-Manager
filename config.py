@@ -59,6 +59,9 @@ __build__ = __version__
 # name the app by its new name (see base.html's _updateAppName), so an older
 # install offered such a version can say so before it is installed.
 RENAME_FROM_VERSION = "2026.11.0"
+# PlayDate's last release points people to Zest, its successor (a separate app in its own repo). The repo page's README
+# has the install steps for every OS (on a Mac the Terminal line: a Mac archive downloaded in a browser is blocked).
+ZEST_URL = "https://github.com/RobbyRatpoison/zest-library-manager"
 # First version whose per-user folders are named after the app (Zest) instead of PlayDate, and so the first
 # that moves them (datadirs.py, installmove.py). Nothing moves on an older version; a newer release can raise
 # this to hold the move back without touching the rename. PLAYDATE_FOLDER_MIGRATION=1 forces it, for testing.
@@ -685,6 +688,8 @@ def inject_config_status():
         platform_priority=_active_platform_priority(state),
         app_version=__build__,
         rename_from=RENAME_FROM_VERSION,
+        zest_url=ZEST_URL,
+        zest_notice_seen=config.get('zest_notice_seen', False),
         tutorial_seen=config.get('tutorial_seen', False),
         steam_deck_session=_is_steam_deck_session(),
         evdev_gamepad_available=evdev_gamepad_available(state),
@@ -1911,6 +1916,17 @@ def dismiss_whats_new():
         return jsonify({'status': 'ok'})
     config_data = load_config() or {}
     config_data['last_seen_version'] = __build__
+    _save_config_data(config_data)
+    return jsonify({'status': 'ok'})
+
+
+@config_bp.route('/api/zest-notice/seen', methods=['POST'])
+def mark_zest_notice_seen():
+    """The "PlayDate is now Zest" dialog was shown on its own once (Check for Updates shows it again any time)."""
+    if not is_configured():
+        return jsonify({'status': 'ok'})
+    config_data = load_config() or {}
+    config_data['zest_notice_seen'] = True
     _save_config_data(config_data)
     return jsonify({'status': 'ok'})
 

@@ -778,6 +778,7 @@
         'config-modal',        // first-run required setup (modal_edit.html, needs_config) — no close button, blocks everything else
         'update-confirm-overlay', // base.html install-update confirmation
         'whats-new-modal',     // base.html post-update changelog popup
+        'zest-modal',          // base.html "PlayDate is now Zest" (last release)
         'art-crop-modal',      // opened over editModal, so it must come first
         'editModal', 'filterModal', 'viewModal',
         // Library bulk modals
@@ -3329,6 +3330,7 @@
 
         // Post-update changelog popup (base.html)
         _watchModal('whats-new-modal');
+        _watchModal('zest-modal');
 
         // Edit / filter modals (base.html — present on every page)
         _watchModal('editModal');

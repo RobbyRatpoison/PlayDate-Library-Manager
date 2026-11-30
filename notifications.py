@@ -85,6 +85,8 @@ def notifications_status():
         nid = n.get('id')
         if not nid or nid in dismissed:
             continue
+        if nid == 'zest-successor':   # for older versions; this one has the Zest dialog and a lasting menu dot instead
+            continue
         min_v, max_v = n.get('min_version'), n.get('max_version')
         if min_v and build_num < _parse_build_version(min_v)[0]:
             continue

@@ -6,6 +6,9 @@
        viewport exactly never shows a scrollbar -- only real overflow
        (more/taller shelves than fit) triggers one. */
     .container { padding: 0; overflow-y: auto; height: 100vh; }
+    /* Home's container has no top padding (the shelves clear the fixed nav bar themselves), so a notice banner sat hidden under
+       the nav bar and only pushed the shelves down: an empty strip. Put it below the bar and pull the shelves back up over the gap. */
+    .container > #notice-banner { margin: 5.5vh 0.8vw -4.5vh; position: relative; z-index: 1; }
 
     .home-showcase {
         display: flex; flex-direction: column; gap: 0.5vh;
