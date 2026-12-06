@@ -1,5 +1,11 @@
 # PlayDate
 
+> ## PlayDate is now [Zest](https://github.com/RobbyRatpoison/Zest)
+>
+> **[Download Zest](https://github.com/RobbyRatpoison/Zest/releases/latest)** to keep getting updates. PlayDate v2026.10.9 was its final release.
+>
+> Zest can copy your library from PlayDate when you first open it.
+
 A local game library manager for people who take their backlog seriously.
 
 Pulls your Steam library and any connected platforms, enriches games with metadata, cover art, and HowLongToBeat times, and gives you a clean interface for browsing, filtering, tracking completion, and deciding what to play next. Runs entirely locally as a standalone desktop app.
